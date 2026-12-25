@@ -110,7 +110,7 @@
     const bag = (h, ad, simge, sayi_ = 0) => el("a", { href: `#${h}`, "aria-current": yer === h ? "page" : null }, cizim(`i-${simge}`), ad, sayi_ > 0 && el("b.yeni", null, String(sayi_), el("span.gizli", null, " yeni mesaj")));
     document.getElementById("menu").replaceChildren(
       bag("ana", "Dersler", "ana"), bag("yukle", "Yükle", "yukle"), bag("kesfet", "Keşfet", "kesfet"),
-      ...(ben ? [bag(ekipten ? "kutu" : "moderasyon", "Moderasyon", "sohbet", (ben.yeni_yanit || 0) + (ben.ekip || 0)), bag("hesap", "Hesabım", "hesap")] : [bag("giris", "Giriş yap", "giris"), bag("kayit", "Hesap iste", "hesap")]));
+      ...(ben ? [bag(ekipten ? "kutu" : "moderasyon", "Moderasyon", "sohbet", (ben.yeni_yanit || 0) + (ben.ekip || 0)), bag("hesap", "Hesabım", "hesap", ben.sah || 0)] : [bag("giris", "Giriş yap", "giris"), bag("kayit", "Hesap iste", "hesap")]));
   }
 
   async function dersleriAl() {
@@ -136,7 +136,7 @@
   const RUTBELER = [
     ["Herkese açık", "acik", "Temel dosyalar. Hesap gerekmez."],
     ["Piyon", "cimen", "Daha önemli benzer sınavlar."],
-    ["Kale", "turuncu", "Benzer sınavların çoğu ve istek açma."],
+    ["Kale", "turuncu", "Benzer sınavların çoğu."],
     ["Vezir", "pembe", "Her şey."],
   ];
   const RUTBE_RENGI = { ...Object.fromEntries(RUTBELER.map(([ad, renk]) => [ad, renk])), "Şah": "sari" };
@@ -144,10 +144,10 @@
   const bilgiAl = async () => { try { bilgiler ||= await istek("GET", "/bilgi"); } catch { /* süreler olmadan da anlaşılır */ } return bilgiler || { rutbeler: [] }; };
   async function rutbeBandi() {
     const { rutbeler } = await bilgiAl();
-    const kosul = (ad) => { const r = rutbeler.find((x) => x.ad === ad); return r && ad !== RUTBELER[0][0] && (r.bekleme ? `Yeni dosya ${r.bekleme} gün sonra açılır` : "Yeni dosya beklemeden açılır"); };
+    const kosul = (ad) => { const r = rutbeler.find((x) => x.ad === ad); return (r && r.satirlar) || []; }; // panelin Rütbeler ayarı
     return bant(el("h2", null, "Katkın arttıkça daha çok dosya açılır"),
       el("p.alt", null, "Yüklediğin dosya onaylanınca puan kazanırsın, puanın rütbeni yükseltir."),
-      el("ul.rutbeler", null, RUTBELER.map(([ad, renk, m]) => el(`li.${renk}`, null, resim(ad), el("h3", null, ad), el("p", null, m), kosul(ad) && el("p.kosul", null, kosul(ad))))));
+      el("ul.rutbeler", null, RUTBELER.map(([ad, renk, m]) => el(`li.${renk}`, null, resim(ad), el("h3", null, ad), el("p", null, m), kosul(ad).map((s) => el("p.kosul", null, s))))));
   }
   const blok = (renk, ad, b, m, ...dugmeler) => el(`div.blok.${renk}`, null, el("div", null, el("h2", null, b), el("p", null, m), el("div.sira", null, ...dugmeler)), resim(ad));
   function dersKarti(d) {
@@ -235,8 +235,8 @@
   }
 
   // --- önizleme: sayfalar görüntü olarak gelir, telefonda da eklentisiz açılır
-  async function onizle(d, indir) {
-    const { toplam, sayfalar } = await istek("GET", `/dosya/${d.id}/onizle`);
+  async function onizle(d, indir, yol = `/dosya/${d.id}/onizle`) {
+    const { toplam, sayfalar } = await istek("GET", yol);
     const ad = [d.ders, d.sinav || d.tur, d.donem].filter(Boolean).join(", ");
     const adresler = sayfalar.map((s) => URL.createObjectURL(new Blob([Uint8Array.from(atob(s), (h) => h.charCodeAt(0))], { type: "image/jpeg" })));
     // Telefonda geri tuşu sayfadan çıkmasın, yalnız önizlemeyi kapatsın.
@@ -266,6 +266,14 @@
     for (const g of ayni.values()) if (g.length > 1) [...g].sort((a, b) => a.id - b.id).forEach((d, i) => { d.sira = i + 1; });
     return l;
   }
+  async function kaydet(y) {
+    const adres = URL.createObjectURL(await y.blob());
+    const bag = el("a", { href: adres, download: decodeURIComponent(y.headers.get("X-Dosya-Adi") || "egedersbank.pdf") });
+    document.body.append(bag);
+    bag.click();
+    bag.remove();
+    setTimeout(() => URL.revokeObjectURL(adres), 60000);
+  }
   function dosyaSatiri(d) {
     const etiket = `${d.sinav || d.tur} ${d.donem || ""}${d.sira ? ` ${d.sira}. dosya` : ""}`.trim();
     const bak = el("button.dugme.ikinci", {
@@ -284,13 +292,7 @@
         dugme.disabled = true;
         dugme.textContent = "Hazırlanıyor";
         try {
-          const y = await istek("GET", `/dosya/${d.id}`);
-          const adres = URL.createObjectURL(await y.blob());
-          const bag = el("a", { href: adres, download: decodeURIComponent(y.headers.get("X-Dosya-Adi") || "egedersbank.pdf") });
-          document.body.append(bag);
-          bag.click();
-          bag.remove();
-          setTimeout(() => URL.revokeObjectURL(adres), 60000);
+          await kaydet(await istek("GET", `/dosya/${d.id}`));
           duyur(ben ? "Dosya indi. Üzerinde sana özel filigran var, dışarıda paylaşma." : "Dosya indi.");
           d.indirdim = true;
           return satir.replaceWith(dosyaSatiri(d));
@@ -502,7 +504,7 @@
   const giris = () => [ikili("mavi", "hesap", "Giriş yap", "Rütbene açık dosyaları görür, yenisini yüklersin.", girisSecimi("giris"),
     form([adAlani(), alan("sifre", "Şifre", { type: "password", autocomplete: "current-password", maxlength: "128", required: true })], "Giriş yap",
       async (a) => iceri(await istek("POST", "/giris", { ad: a.ad.value, sifre: a.sifre.value, cihaz: cihaz.al() }))),
-    el("p.sira", null, el("a", { href: "#kurtar" }, "Şifremi unuttum")))];
+    el("p.sira", null, el("a", { href: "#kurtar" }, "Şifremi unuttum"), el("a", { href: "#sah-davet" }, "Davet kodum var")))];
   const kayit = () => [ikili("turuncu", "hesap", "Hesap iste", "Bölümden olduğunu bir moderatör onaylar. İsteğinin durumunu istediğin zaman giriş yapmayı deneyerek görürsün. Gerçek adını yalnız moderasyon görür, üyeler takma adını görür. Telefon, e-posta ya da öğrenci numarası istemiyoruz.", girisSecimi("kayit"),
     form([alan("kisi", "Adın ve soyadın", { autocomplete: "name", maxlength: "80", required: true }, "Soyadının yalnız baş harfini de yazabilirsin."),
       alan("sinif", "Sınıfın", { required: true }, null, "select", secenek("", "Seç"), [1, 2, 3, 4].map((s) => secenek(s, `${s}. sınıf`))),
@@ -515,7 +517,56 @@
   let davetKodu = "";
   const davet = () => [ikili("sari", "davet", davetKodu ? "Yeniden hoş geldin" : "Davetini kullan", "Takma adını ve şifreni seç. Puanın, rütben ve yüklemelerin aynen gelir.", girisSecimi("davet"),
     form([alan("kod", "Davet kodun", { autocomplete: "off", autocapitalize: "characters", spellcheck: "false", maxlength: "20", required: true, value: davetKodu }, davetKodu ? "Bağlantından alındı." : "Eski üyelere gönderilen bağlantının sonundaki kod."), adAlani(true), yeniSifre(), onaylar()], "Hesabımı aç",
-      async (a) => iceri(await istek("POST", "/davet", { kod: a.kod.value, ad: a.ad.value, sifre: a.sifre.value, aydinlatma: a.aydinlatma.checked, sartlar: a.sartlar.checked }))))];
+      async (a) => RUTBE_KODU.test(a.kod.value.trim()) ? rutbeKodu(a.kod.value.trim()) : iceri(await istek("POST", "/davet", { kod: a.kod.value, ad: a.ad.value, sifre: a.sifre.value, aydinlatma: a.aydinlatma.checked, sartlar: a.sartlar.checked }))))];
+  // --- rütbe daveti (Şah, Vezir, Kale, Piyon): kod kişiye özel ve tek kullanımlık; hesabı olmayan kodla hesap açar, olan hesabına işler
+  const RUTBE_KODU = /^(sah|vez[iıİ]r|kale|p[iıİ]yon)-[0-9a-z]{5}-[0-9a-z]{5}$/i;
+  const KOD_ANLATIMI = {
+    SAH: ["Şah", "sari", "Şah daveti", "Şahlar yayından önce son bakışı yapar: sana düşen dosyayı açar, yayınlar ya da geri gönderirsin. Bütün dosyalar sana açılır, moderasyon kutusunu da görürsün."],
+    VEZIR: ["Vezir", "pembe", "Vezir daveti", "Moderatör onayı beklemeden Vezir olarak başlarsın. Bütün rütbelerin dosyaları sana açılır."],
+    KALE: ["Kale", "turuncu", "Kale daveti", "Moderatör onayı beklemeden Kale olarak başlarsın. Dosya yükledikçe puanın birikir, Vezir'e yükselirsin."],
+    PIYON: ["Piyon", "cimen", "Piyon daveti", "Moderatör onayı beklemeden Piyon olarak başlarsın. Dosya yükledikçe puanın birikir, Kale'ye yükselirsin."],
+  };
+  let sahKodu = "";
+  const rutbeKodu = (kod) => { sahKodu = kod.toUpperCase().replace(/[İı]/g, "I"); history.replaceState(null, "", "#sah-davet"); return goster(); };
+  const sahAlani = () => alan("sahkodu", "Davet kodun", { autocomplete: "off", autocapitalize: "characters", spellcheck: "false", maxlength: "20", required: true, value: sahKodu, placeholder: "KALE-XXXXX-XXXXX" }, sahKodu ? "Bağlantından alındı." : "Sana özel gönderilen kod. Bir kez kullanılır.");
+  const sahForm = () => form([sahAlani()], "Kodu kullan", async (a) => {
+    await istek("POST", "/sah-kod", { kod: a.sahkodu.value });
+    sahKodu = "";
+    dersBellegi = null;
+    ben = await istek("GET", "/ben");
+    duyur(`Artık rütben ${ben.rutbe}.`);
+    git(ben.sah !== null ? "sah" : "hesap");
+  });
+  const sahDavet = () => {
+    const [ad, renk, baslikMetni, anlatim] = KOD_ANLATIMI[sahKodu.split("-")[0]] || ["davet", "sari", "Davet kodunu kullan", "Kodun seni moderatör onayı beklemeden davet edildiğin rütbeyle başlatır."];
+    return [ikili(renk, ad, baslikMetni, anlatim,
+      ...(ben ? [ben.sah !== null ? el("p.sira", null, el("a.dugme", { href: "#sah" }, "Zaten Şah'sın, dosyalara bak")) : sahForm()] : [
+        el("p", null, "Hesabın varsa önce ", el("a", { href: "#giris", onclick: () => { sonDers = "sah-davet"; } }, "giriş yap"), ", kodun seni burada bekler."),
+        form([sahAlani(), alan("kisi", "Adın ve soyadın", { autocomplete: "name", maxlength: "80", required: true }, "Yalnız yönetim görür. Soyadının baş harfi de olur."),
+          alan("sinif", "Sınıfın", { required: true }, null, "select", secenek("", "Seç"), [1, 2, 3, 4].map((s) => secenek(s, `${s}. sınıf`))),
+          adAlani(true), yeniSifre("En az 10 karakter. Başka yerde kullanmadığın bir şifre seç."), onaylar()], "Hesabımı aç",
+        async (a) => {
+          const s = await istek("POST", "/sah-hesap", { kod: a.sahkodu.value, kisi: a.kisi.value, sinif: Number(a.sinif.value), ad: a.ad.value, sifre: a.sifre.value, aydinlatma: a.aydinlatma.checked, sartlar: a.sartlar.checked });
+          sahKodu = "";
+          dersBellegi = null;
+          await iceri(s);
+        })]))];
+  };
+  async function sah() {
+    const { kartlar, nedenler } = await istek("GET", "/sah");
+    const kart = (k) => {
+      const ad = [k.sinav || k.tur, k.donem].filter(Boolean).join(", ");
+      const yayinla = el("button.dugme", { type: "button", disabled: true, onclick: is(() => istek("POST", `/sah/${k.id}`, { karar: "yayinla" }), "Yayınlandı.") }, "Yayınla");
+      const indir = el("button.dugme.ikinci", { type: "button", onclick: async () => { indir.disabled = true; try { await kaydet(await istek("GET", `/sah/${k.id}/dosya`)); yayinla.disabled = false; } catch (h) { duyur(h.message); } indir.disabled = false; } }, "İndir");
+      const bak = el("button.dugme.ikinci", { type: "button", onclick: async () => { bak.disabled = true; try { await onizle(k, indir, `/sah/${k.id}/onizle`); yayinla.disabled = false; } catch (h) { duyur(h.message); } bak.disabled = false; } }, "Dosyayı aç");
+      const neden = el("select", { "aria-label": "Geri gönderme nedeni" }, secenek("", "Neden seç"), nedenler.map((n) => secenek(n.kod, n.ad)));
+      return el("li.oge", null, el("small", null, `Açılacağı yer: ${k.katman}`), el("h3", null, `${k.ders}, ${ad}`), k.sinav && el("p", null, k.tur), el("div.sira", null, bak, indir, yayinla),
+        ekForm("Sorun var, geri gönder", el("div.sira", null, neden, el("button.dugme.ikinci", { type: "button", onclick: (o) => { if (!neden.value) return duyur("Önce nedenini seç."); return is(() => istek("POST", `/sah/${k.id}`, { karar: "geri", neden: neden.value }), "Geri gönderildi.")(o); } }, "Geri gönder"))));
+    };
+    if (ben) { ben.sah = kartlar.length; menuCiz(); }
+    return [bant(baslik("Son onay"), el("p.alt", null, "Dosyayı açıp bak. İsim, numara, imza ya da okul logosu yoksa ve doğru dersteyse yayınla."),
+      kartlar.length ? el("ul.liste", null, kartlar.map(kart)) : el("div.bos", null, el("h3", null, "Sende bekleyen dosya yok"), el("p", null, "Yeni dosya düşünce Hesabım'da sayısını görürsün.")))];
+  }
   const kurtar = () => [ikili("mavi", "hesap", "Yeni şifre koy", "Hesap isterken sakladığın kurtarma kodunu gir. Açık oturumların hepsi kapanır, yeni bir kod alırsın.",
     form([adAlani(), alan("kurtarma", "Kurtarma kodu", { autocomplete: "off", autocapitalize: "characters", spellcheck: "false", maxlength: "24", required: true }), yeniSifre()], "Şifremi değiştir",
       async (a) => iceri(await istek("POST", "/kurtar", { ad: a.ad.value, kurtarma: a.kurtarma.value, sifre: a.sifre.value }))))];
@@ -568,6 +619,7 @@
     ust.classList.add(renk);
     return [
       ust,
+      ben.sah !== null && ben.sah !== undefined && bant(blok("sari", "Şah", ben.sah ? `${ben.sah} dosya son onayını bekliyor` : "Bekleyen dosyan yok", "Şah olarak sana düşen dosyaya yayından önce son kez bakarsın.", el("a.dugme", { href: "#sah" }, "Son onay sayfası"))),
       ben.silinecek && bant(blok("sari", "hesap", "Hesabın donduruldu", "Silme isteğin işleniyor. Vazgeçersen hesabın olduğu gibi açılır.",
         el("button.dugme", { type: "button", onclick: async () => { try { await istek("POST", "/hesap-sil-vazgec", {}); ben = await istek("GET", "/ben"); duyur("Hesabın yeniden açık."); goster(); } catch (h) { duyur(h.message); } } }, "Silmekten vazgeç"))),
       bant(el("div.bloklar", null,
@@ -577,6 +629,7 @@
         !ben.silinecek && el("section.kutu", null, el("h2", null, "Sınıfın"),
           form([alan("sinif", "Kaçıncı sınıftasın?", {}, null, "select", [1, 2, 3, 4].map((n) => secenek(n, `${n}. sınıf`, n === ben.sinif)))], "Kaydet",
             async (a) => { await istek("POST", "/sinif", { sinif: Number(a.sinif.value) }); ben.sinif = Number(a.sinif.value); duyur("Sınıfın kaydedildi."); })),
+        !ben.silinecek && ben.sah === null && el("section.kutu", null, el("h2", null, "Davet kodun mu var?"), sahForm()),
         el("section.kutu", null, el("h2", null, "Güvenlik"),
           form([alan("eski", "Şu anki şifren", { type: "password", autocomplete: "current-password", maxlength: "128" }), alan("yeni", "Yeni şifren", { type: "password", autocomplete: "new-password", maxlength: "128" }, "En az 10 karakter. Öteki cihazlardaki oturumların kapanır.")], "Şifremi değiştir",
             async (a, f) => { cihaz.yaz((await istek("POST", "/sifre", { eski: a.eski.value, yeni: a.yeni.value })).cihaz); f.reset(); duyur("Şifren değişti."); }),
@@ -765,14 +818,16 @@
     return [govde];
   }
 
-  const GIRISLI = { yukle, hesap, bildir, yeniler, projeler, istekler, moderasyon, kutu };
-  const ACIK = { ana, kesfet, giris, kayit, davet, kurtar, iletisim, aydinlatma: () => metin("aydinlatma", "Aydınlatma metni"), sartlar: () => metin("sartlar", "Kullanım şartları") };
+  const GIRISLI = { yukle, hesap, bildir, yeniler, projeler, istekler, moderasyon, kutu, sah };
+  const ACIK = { ana, kesfet, giris, kayit, davet, "sah-davet": sahDavet, kurtar, iletisim, aydinlatma: () => metin("aydinlatma", "Aydınlatma metni"), sartlar: () => metin("sartlar", "Kullanım şartları") };
 
   async function goster(ilk) {
     const yer = decodeURIComponent(location.hash.slice(1)) || "ana";
     if (yer === "icerik") return icerik.focus();
     const kod = /^davet-([A-Za-z0-9-]{8,20})$/.exec(yer);
     if (kod) { davetKodu = kod[1]; history.replaceState(null, "", "#davet"); return goster(); } // kod geçmişte ve adreste kalmasın
+    const rutbeBagi = yer.replace(/^sah-(?=sah-)/i, "");
+    if (RUTBE_KODU.test(rutbeBagi)) return rutbeKodu(rutbeBagi);
     const benim = ++sira;
     menuCiz();
     if (!icerik.querySelector("h1")) icerik.replaceChildren(bant(el("h1", null, yer === "ana" ? "Hangi ders?" : "Açılıyor")));
