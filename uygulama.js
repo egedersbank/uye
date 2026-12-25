@@ -770,11 +770,12 @@
     };
     const dugme = (ad, is) => el("button.dugme.ikinci", { type: "button", onclick: () => yap(is) }, ad);
     function ciz() {
-      if (degisti("lakap", [veri.lakabim, veri.lakaplar])) {
-        const kod = veri.lakabim && veri.lakaplar.some((l) => l.ad === veri.lakabim.ad) ? veri.lakabim.simge : "";
-        lakap.replaceChildren(el("label", { for: "a-lakap" }, "Sitedeki lakabın"), el("select", { id: "a-lakap", onchange: (o) => o.target.value && yap("lakap", { kod: o.target.value }) },
-          !kod && secenek("", veri.lakabim ? veri.lakabim.ad : "İlk yanıtında verilir", true), veri.lakaplar.map((l) => secenek(l.kod, l.ad, l.kod === kod))),
-        el("small", null, "Üyeler seni bu lakap ve simgesiyle görür."));
+      if (degisti("lakap", [veri.lakabim, veri.lakap_yazdim, veri.lakaplar])) {
+        const b = veri.lakabim, kod = b && veri.lakaplar.some((l) => l.kod === b.simge) ? b.simge : "";
+        lakap.replaceChildren(ekForm(b ? `Lakabın: ${b.ad}` : "Lakabını seç", form([
+          alan("simge", "Simgen", {}, null, "select", !kod && secenek("", b ? "Şimdiki simgem" : "Rastgele biri", true), veri.lakaplar.map((l) => secenek(l.kod, l.ad, l.kod === kod))),
+          alan("lakap", "Lakabın", { maxlength: "24", autocomplete: "off", value: veri.lakap_yazdim ? b.ad : "" }, "İstediğini yaz; boş bırakırsan simgenin adı görünür. Üyeler seni bu lakapla görür, soyadını yazma."),
+        ], "Kaydet", async (a) => { await al("POST", "/ekip", { is: "lakap", no: secili, kod: a.simge.value, ad: a.lakap.value }); duyur(`Üyeler seni artık "${veri.lakabim.ad}" olarak görüyor.`); })));
       }
       if (degisti("liste", [suzgec, secili, veri.konusmalar])) {
         sekmeler.replaceChildren(...Object.entries(SUZGEC).map(([s, [ad, f]]) => el("button", { type: "button", "aria-pressed": String(s === suzgec), onclick: () => { suzgec = s; ciz(); } }, `${ad} ${veri.konusmalar.filter(f).length}`)));
